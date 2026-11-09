@@ -51,6 +51,65 @@ def extract():
         return jsonify({"error": str(e)}), 500
 
 
+# ─── Extract all available qualities (separate API) ────────────────
+@app.route("/formats", methods=["POST"])
+def formats():
+    data = request.get_json(silent=True) or {}
+    url = data.get("url")
+    if not url:
+        return jsonify({"error": "URL required"}), 400
+
+    opts = {k: v for k, v in YDL_OPTS.items() if k != "format"}
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+
+        progressive, video_only, audio_only = [], [], []
+        for f in info.get("formats") or []:
+            if not f.get("url") or f.get("protocol") in ("mhtml",):
+                continue
+            has_v = f.get("vcodec") not in (None, "none")
+            has_a = f.get("acodec") not in (None, "none")
+            item = {
+                "format_id": f.get("format_id"),
+                "quality": f"{f['height']}p" if f.get("height") else f.get("format_note"),
+                "height": f.get("height"),
+                "width": f.get("width"),
+                "fps": f.get("fps"),
+                "ext": f.get("ext"),
+                "filesize": f.get("filesize") or f.get("filesize_approx"),
+                "protocol": f.get("protocol"),
+                "vcodec": f.get("vcodec"),
+                "acodec": f.get("acodec"),
+                "download_url": f["url"],
+                "headers": dict(f.get("http_headers") or {}),
+            }
+            if has_v and has_a:
+                progressive.append(item)
+            elif has_v:
+                video_only.append(item)
+            elif has_a:
+                audio_only.append(item)
+
+        key = lambda i: (i["height"] or 0, i["filesize"] or 0)
+        progressive.sort(key=key, reverse=True)
+        video_only.sort(key=key, reverse=True)
+        audio_only.sort(key=lambda i: i["filesize"] or 0, reverse=True)
+
+        return jsonify({
+            "title": info.get("title"),
+            "thumbnail": info.get("thumbnail"),
+            "webpage_url": info.get("webpage_url") or url,
+            "duration": info.get("duration"),
+            "progressive": progressive,  # video+audio in one file (directly playable)
+            "video_only": video_only,    # needs merging with audio (e.g. 1080p+ on YouTube)
+            "audio_only": audio_only,
+        })
+    except Exception as e:
+        logger.exception("formats failed")
+        return jsonify({"error": str(e)}), 500
+
+
 # ─── Download: yt-dlp for TikTok/IG, proxy for others ─────────────
 @app.route("/download", methods=["POST"])
 def download():

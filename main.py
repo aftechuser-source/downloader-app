@@ -22,6 +22,20 @@ YDL_OPTS = {
     "socket_timeout": 30,
 }
 
+# Instagram rate-limits (HTTP 429) datacenter IPs. Optional workarounds via env:
+#   YTDLP_COOKIES  - contents of a Netscape cookies.txt from a logged-in account
+#   YTDLP_PROXY    - e.g. http://user:pass@host:port (residential proxy works best)
+_cookies = os.environ.get("YTDLP_COOKIES")
+if _cookies:
+    COOKIE_FILE = "/tmp/ytdlp_cookies.txt"
+    with open(COOKIE_FILE, "w") as _f:
+        _f.write(_cookies.replace("\\n", "\n") if "\n" not in _cookies else _cookies)
+    YDL_OPTS["cookiefile"] = COOKIE_FILE
+if os.environ.get("YTDLP_PROXY"):
+    YDL_OPTS["proxy"] = os.environ["YTDLP_PROXY"]
+YDL_OPTS["retries"] = 3
+YDL_OPTS["extractor_retries"] = 3
+
 
 def _is_tiktok_or_reel(url: str) -> bool:
     u = (url or "").lower()
